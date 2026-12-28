@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Map · Network City</title>
+<link rel="stylesheet" href="/static/lib/app.css">
+</head>
+<body>
+<div class="stage" id="stage"></div>
+
+<nav class="views">
+  <a href="/">home</a><a href="/city">city</a><a href="/topology" class="on">map</a><a href="/sonifier">sound</a>
+</nav>
+
+<div class="panel" id="hud">
+  <h1>Live Map</h1>
+  <div class="row"><span>feed</span><b><span id="state"><span class="dot"></span><span id="state-t">…</span></span></b></div>
+  <div class="row"><span>machines</span><b id="s-nodes">–</b></div>
+  <div class="row"><span>online</span><b id="s-online">–</b></div>
+  <div class="row"><span>direct / relayed</span><b id="s-path">–</b></div>
+  <div class="row"><span>round trip read</span><b id="s-rtt">–</b></div>
+  <div class="row" style="margin-top:8px"><span><kbd>drag</kbd> turn</span><span><kbd>click</kbd> machine</span></div>
+  <div id="scrubber"></div>
+</div>
+
+<div class="panel" id="legend">
+  <div class="t">machine</div>
+  <div class="k"><span class="sw" style="background:#38e1c4"></span>online, Linux</div>
+  <div class="k"><span class="sw" style="background:#5b8dd9"></span>online, other system</div>
+  <div class="k"><span class="sw" style="background:#ffb454"></span>passive, never contacted</div>
+  <div class="k"><span class="sw" style="background:#3a4658"></span>offline</div>
+  <div class="t">line</div>
+  <div class="k"><span class="sw" style="background:#38e1c4"></span>direct</div>
+  <div class="k"><span class="sw" style="background:#8a7bd8"></span>relayed through Tailscale</div>
+  <div class="k"><span class="sw" style="background:#243040"></span><span class="unsampled">round trip not sampled</span></div>
+  <div class="t">size and motion</div>
+  <div class="k">bigger or thicker = more traffic</div>
+  <div class="k">moving dots = data right now</div>
+</div>
+
+<div class="panel" id="detail">
+  <div style="color:var(--accent);font-weight:700" id="d-host"></div>
+  <div class="row"><span>address</span><b id="d-ip"></b></div>
+  <div class="row"><span>system</span><b id="d-os"></b></div>
+  <div class="row"><span>state</span><b id="d-state"></b></div>
+  <div class="row"><span>round trip</span><b id="d-rtt"></b></div>
+  <div class="row"><span>path</span><b id="d-path"></b></div>
+  <div class="row"><span>in / out</span><b id="d-rate"></b></div>
+  <div class="row"><span>programs</span><b id="d-proc"></b></div>
+</div>
+
+<script src="/static/lib/3d-force-graph.min.js"></script>
+<script src="/static/lib/feed.js"></script>
+<script>
+const F = NetvizFeed;
+const $ = id => document.getElementById(id);
+let g = null;
+
+const flow = x => (x.rx_rate || 0) + (x.tx_rate || 0);
+const stateOf = n => n.passive ? 'passive' : (n.online ? 'online' : 'offline');
+
+function nodeColor(n){
+  if (n.id === feed.selected) return '#ffffff';
+  if (!n.online) return '#3a4658';
+  if (n.passive) return '#ffb454';
+  return n.os === 'linux' ? '#38e1c4' : '#5b8dd9';
+}
+// log scale, so one busy machine doesn't flatten the rest
+const nodeSize = n => 2 + Math.log10(1 + flow(n)) * 2.2 + (n.self ? 3 : 0) + (n.id === feed.selected ? 4 : 0);
+function edgeColor(e){
+  if (e.rtt_ms == null) return '#243040';
+  return e.path === 'derp' ? '#8a7bd8' : '#38e1c4';
+}
+const edgeWidth = e => 0.4 + Math.log10(1 + flow(e)) * 0.9;
+const dots = e => flow(e) > 500 ? Math.min(4, 1 + Math.floor(Math.log10(flow(e)))) : 0;
+
+/* This machine sits in the middle and the rest are spread evenly on a sphere
+   around it. A pure star collapses into a ball under the library's own layout. */
+function place(nodes){
+  const others = nodes.filter(n => !n.self).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const me = nodes.find(n => n.self);
+  if (me) Object.assign(me, {x:0, y:0, z:0, fx:0, fy:0, fz:0});
+  const R = 160, N = others.length;
+  others.forEach((n, i) => {
+    const y = 1 - ((i + 0.5) / N) * 2;
+    const r = Math.sqrt(1 - y * y);
+    const phi = i * Math.PI * (3 - Math.sqrt(5));   // golden angle
+    n.x = n.fx = Math.cos(phi) * r * R;
+    n.y = n.fy = y * R;
+    n.z = n.fz = Math.sin(phi) * r * R;
+  });
+}
+
+function render(t){
+  $('s-nodes').textContent = t.nodes.length;
+  $('s-online').textContent = t.nodes.filter(n => n.online).length;
+  const direct = t.edges.filter(e => e.path === 'direct').length;
+  $('s-path').textContent = direct + ' / ' + (t.edges.length - direct);
+  $('s-rtt').textContent = t.edges.filter(e => e.rtt_ms != null).length + ' / ' + t.edges.length;
+
+  const nodes = t.nodes.map(n => ({...n})), links = t.edges.map(e => ({...e}));
+
+  if (!g){
+    g = ForceGraph3D()($('stage'))
+      .backgroundColor('#07090d')
+      .nodeId('id')
+      .nodeLabel(n => F.esc(n.host) + ' · ' + stateOf(n))
+      .nodeColor(nodeColor).nodeVal(nodeSize).nodeOpacity(0.95).nodeRelSize(5)
+      .linkColor(edgeColor).linkWidth(edgeWidth).linkOpacity(0.5)
+      .linkDirectionalParticles(dots)
+      .linkDirectionalParticleWidth(1.6).linkDirectionalParticleSpeed(0.008)
+      .onNodeClick(n => feed.select(n.id))
+      .onBackgroundClick(() => feed.select(null))
+      .cooldownTicks(0);
+    place(nodes);
+    g.graphData({nodes, links});
+    g.cameraPosition({x:0, y:0, z:560}, {x:0, y:0, z:0});
+    addEventListener('resize', () => g.width(innerWidth).height(innerHeight));
+  } else {
+    const shown = g.graphData();
+    const byId = new Map(shown.nodes.map(n => [n.id, n]));
+    if (shown.nodes.length !== nodes.length || nodes.some(n => !byId.has(n.id))){
+      place(nodes);
+      g.graphData({nodes, links});
+    } else {
+      nodes.forEach(n => Object.assign(byId.get(n.id), n));
+      const end = x => x && x.id !== undefined ? x.id : x;
+      const byEnd = new Map(shown.links.map(l => [end(l.target), l]));
+      // Copy the numbers but never source or target: the library has swapped
+      // those for the machines themselves, and overwriting them breaks the lines.
+      links.forEach(({source, target, ...data}) => {
+        const l = byEnd.get(target);
+        if (l) Object.assign(l, data);
+      });
+      g.nodeColor(nodeColor).nodeVal(nodeSize).linkColor(edgeColor).linkWidth(edgeWidth).linkDirectionalParticles(dots);
+    }
+  }
+  showDetail(t);
+}
+
+function showDetail(t){
+  const n = t.nodes.find(x => x.id === feed.selected);
+  $('detail').style.display = n ? 'block' : 'none';
+  if (!n) return;
+  const e = t.edges.find(x => x.target === n.id);
+  const put = (id, text, cls) => { $(id).textContent = text; $(id).className = cls || ''; };
+  put('d-host', n.host);
+  put('d-ip', n.ip || '—');
+  put('d-os', n.os || '—');
+  put('d-state', stateOf(n), n.passive ? 'passive' : '');
+  if (n.self) put('d-rtt', '—');
+  else if (n.passive) put('d-rtt', 'not probed', 'passive');
+  else if (!e || e.rtt_ms == null) put('d-rtt', 'not sampled', 'unsampled');
+  else put('d-rtt', F.rtt(e.rtt_ms));
+  put('d-path', n.self ? 'this machine' : (e && e.path === 'direct' ? 'direct' : 'relayed'));
+  put('d-rate', F.rate(n.rx_rate) + ' / ' + F.rate(n.tx_rate));
+  put('d-proc', F.procLabel(n), n.passive ? 'passive' : (n.proc && n.proc.ok ? '' : 'unsampled'));
+}
+
+const feed = new NetvizFeed({
+  onTick: render,
+  onSelect: () => {
+    if (g) g.nodeColor(nodeColor).nodeVal(nodeSize);
+    if (feed.last) showDetail(feed.last);
+  }
+});
+feed.connect();
+feed.mountScrubber('scrubber');
+</script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Network Sound · Network City</title>
+<link rel="stylesheet" href="/static/lib/app.css">
+<style>
+  #bars{position:fixed;inset:0;padding:96px 24px 24px 330px;display:flex;align-items:flex-end;
+    gap:10px;justify-content:center}
+  .bar{flex:1 1 0;min-width:0;max-width:74px;display:flex;flex-direction:column;justify-content:flex-end;
+    align-items:center;height:100%;gap:6px;cursor:pointer}
+  .bar .lv{width:100%;border-radius:5px 5px 2px 2px;min-height:2px;
+    transition:height .22s cubic-bezier(.16,1,.3,1), background .3s}
+  .bar .nm{font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;max-width:100%;letter-spacing:.04em}
+  .bar .vl{font-size:10px;color:var(--ink);opacity:.75;white-space:nowrap}
+  .bar.muted .lv{background:repeating-linear-gradient(45deg,#1a222e,#1a222e 4px,#141b25 4px,#141b25 8px)!important}
+  .bar.sel .lv{outline:2px solid #fff;outline-offset:2px;box-shadow:0 0 14px rgba(255,255,255,.4)}
+  .bar.sel .nm{color:#fff}
+  @media (max-width:760px){#bars{padding:270px 8px 16px;gap:4px}}
+</style>
+</head>
+<body>
+<div id="bars"></div>
+
+<nav class="views">
+  <a href="/">home</a><a href="/city">city</a><a href="/topology">map</a><a href="/sonifier" class="on">sound</a>
+</nav>
+
+<div class="panel" id="hud">
+  <h1>Network Sound</h1>
+  <div class="row"><span>feed</span><b><span id="state"><span class="dot"></span><span id="state-t">…</span></span></b></div>
+  <div style="margin:10px 0"><button class="act" id="go" style="width:100%">Turn sound on</button></div>
+  <div class="row"><span>playing</span><b id="s-voices">–</b></div>
+  <div class="row"><span>total traffic</span><b id="s-flow">–</b></div>
+  <div class="t">what you hear</div>
+  <div class="k">each machine has its own note</div>
+  <div class="k">louder = more traffic</div>
+  <div class="k">a pluck = a new connection</div>
+  <div class="k"><span class="unsampled">striped bar = offline or silent</span></div>
+  <div class="k">only traffic counters, no packet capture</div>
+  <div id="scrubber"></div>
+</div>
+
+<script src="/static/lib/Tone.js"></script>
+<script src="/static/lib/feed.js"></script>
+<script>
+const F = NetvizFeed;
+let audio = false, pluck = null;
+const voices = {}, handshakes = {};
+
+// a pentatonic scale, so any mix of notes sounds fine together
+const SCALE = [174.61, 196.00, 220.00, 261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33];
+const pitchFor = host => SCALE[F.hash(host) % SCALE.length];
+
+const go = document.getElementById('go');
+go.onclick = async () => {
+  await Tone.start();   // browsers only allow sound after a click
+  if (!pluck) pluck = new Tone.PluckSynth({attackNoise:1, dampening:3800, resonance:.86}).toDestination();
+  audio = !audio;
+  Tone.Destination.mute = !audio;
+  go.textContent = audio ? 'Turn sound off' : 'Turn sound on';
+};
+
+function voice(host){
+  if (!voices[host]){
+    const syn = new Tone.Synth({oscillator:{type:'sine'},
+      envelope:{attack:.5, decay:.2, sustain:1, release:1.4}}).toDestination();
+    syn.volume.value = -60;
+    voices[host] = {syn, on:false};
+  }
+  return voices[host];
+}
+
+function render(t){
+  const el = document.getElementById('bars');
+  const byId = new Map(t.nodes.map(n => [n.id, n]));
+  const rows = t.edges.map(e => {
+    const n = byId.get(e.target) || {};
+    return {id:e.target, host:n.host || '?', passive:!!n.passive, online:!!e.online,
+            sampled:e.rtt_ms != null, flow:(e.rx_rate || 0) + (e.tx_rate || 0), hs:n.last_handshake || ''};
+  }).sort((a, b) => b.flow - a.flow).slice(0, 14);
+
+  const max = Math.max(1, ...rows.map(r => r.flow));
+  document.getElementById('s-voices').textContent = rows.filter(r => r.flow > 0).length;
+  document.getElementById('s-flow').textContent = F.rate(rows.reduce((a, r) => a + r.flow, 0));
+
+  if (el.children.length !== rows.length){
+    el.innerHTML = rows.map(() =>
+      '<div class="bar"><div class="vl"></div><div class="lv"></div><div class="nm"></div></div>').join('');
+  }
+
+  rows.forEach((r, i) => {
+    const b = el.children[i];
+    b.className = 'bar' + (r.online && r.flow > 0 ? '' : ' muted') + (r.id === feed.selected ? ' sel' : '');
+    b.onclick = () => feed.select(feed.selected === r.id ? null : r.id);
+    const lv = b.querySelector('.lv'), nm = b.querySelector('.nm');
+    lv.style.height = Math.max(1, Math.log10(1 + r.flow) / Math.log10(1 + max) * 100) + '%';
+    lv.style.background = r.passive ? '#ffb454' : F.colorFor(r.host);
+    nm.textContent = nm.title = r.host;
+    nm.classList.toggle('unsampled', !r.sampled);
+    b.querySelector('.vl').textContent = r.flow > 0 ? F.rate(r.flow) : (r.online ? '—' : 'offline');
+
+    const fresh = r.hs && handshakes[r.id] && r.hs !== handshakes[r.id];
+    if (r.hs) handshakes[r.id] = r.hs;
+    if (!audio) return;
+    const v = voice(r.id);
+    if (r.flow > 0){
+      v.syn.volume.rampTo(-46 + Math.min(34, Math.log10(1 + r.flow) * 5.5), .3);
+      if (!v.on){ v.syn.triggerAttack(pitchFor(r.host)); v.on = true; }
+    } else if (v.on){
+      v.syn.triggerRelease(); v.on = false;
+    }
+    if (fresh) pluck.triggerAttack(pitchFor(r.host) * 2);
+  });
+}
+
+const feed = new NetvizFeed({
+  onTick: render,
+  onSelect: () => { if (feed.last) render(feed.last); }
+});
+feed.connect();
+feed.mountScrubber('scrubber');
+</script>
+</body>
+</html>

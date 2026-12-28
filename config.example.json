@@ -1,0 +1,13 @@
+{
+  "bind": "127.0.0.1",
+  "port": 7835,
+  "self_label": "my-server",
+  "ssh_key": "~/.ssh/id_ed25519",
+  "hosts": [
+    { "ip": "192.0.2.10", "label": "media-box", "ssh": "me@media-box" },
+    { "ip": "192.0.2.11", "label": "desktop", "ssh": "me@desktop" }
+  ],
+  "passive": ["phone", "192.0.2.50"],
+  "hidden": ["neighbors-laptop"],
+  "allowed_origins": []
+}

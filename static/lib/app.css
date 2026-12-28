@@ -1,0 +1,67 @@
+/* Shared styling for all three views. */
+:root{
+  --bg:#07090d; --ink:#e8edf5; --dim:#7c8a9e; --line:#1b2430;
+  --accent:#38e1c4; --warn:#ffb454; --bad:#e2705f; --idle:#5a6880;
+  --panel:rgba(9,13,19,.84);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+  font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden}
+canvas{display:block}
+
+.stage{position:fixed;inset:0}
+
+.panel{position:fixed;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;padding:12px 14px;backdrop-filter:blur(9px);z-index:10}
+.panel h1{margin:0 0 8px;font-size:13px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--accent)}
+.panel .t{color:var(--dim);text-transform:uppercase;letter-spacing:.12em;
+  font-size:11px;margin:10px 0 6px}
+.row{display:flex;justify-content:space-between;gap:18px;color:var(--dim)}
+.row b{color:var(--ink);font-weight:600}
+
+#hud{top:14px;left:14px;min-width:236px;max-width:300px}
+#legend{bottom:14px;left:14px;max-width:280px;max-height:46vh;overflow:auto}
+#detail{top:14px;right:14px;max-width:320px;display:none}
+
+.k{display:flex;align-items:center;gap:8px;margin:3px 0;color:var(--dim)}
+.sw{width:11px;height:11px;border-radius:3px;flex:none}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+
+/* connection state */
+#state{display:inline-flex;align-items:center;gap:6px;font-size:11px;
+  letter-spacing:.1em;text-transform:uppercase}
+#state .dot{background:var(--idle)}
+#state.live .dot{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+#state.reconnecting .dot{background:var(--warn)}
+#state.error .dot{background:var(--bad)}
+
+/* "not sampled" must never look like a measured zero */
+.unsampled{color:var(--idle);font-style:italic}
+.passive{color:var(--warn)}
+
+nav.views{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:20;
+  display:flex;gap:2px;background:var(--panel);border:1px solid var(--line);
+  border-radius:9px;padding:4px;backdrop-filter:blur(9px)}
+nav.views a{color:var(--dim);text-decoration:none;padding:5px 12px;border-radius:6px;
+  font-size:12px;letter-spacing:.06em;white-space:nowrap}
+nav.views a:hover{color:var(--ink);background:#121a24}
+nav.views a.on{color:var(--bg);background:var(--accent);font-weight:700}
+
+button.act{background:var(--accent);color:#04120f;border:0;border-radius:7px;
+  padding:9px 16px;font:600 13px ui-monospace,monospace;cursor:pointer;
+  letter-spacing:.06em}
+button.act:hover{filter:brightness(1.1)}
+button.act[disabled]{background:var(--idle);color:var(--bg);cursor:default}
+
+kbd{background:#131b26;border:1px solid var(--line);border-radius:4px;
+  padding:1px 5px;font-size:11px;color:var(--dim)}
+
+/* phones: menu across the top, panels smaller, no legend over the picture */
+@media (max-width:760px){
+  nav.views{left:8px;right:8px;transform:none;justify-content:space-between}
+  nav.views a{padding:5px 8px}
+  #hud{top:62px;left:8px;min-width:0;max-width:210px;font-size:12px;padding:9px 11px}
+  #hud .t,#hud .k,#legend{display:none}
+  #detail{top:auto;bottom:10px;right:8px;left:8px;max-width:none}
+}

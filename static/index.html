@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Network City</title>
+<link rel="stylesheet" href="/static/lib/app.css">
+<style>
+  body{overflow:auto}
+  .wrap{max-width:940px;margin:0 auto;padding:56px 24px 64px}
+  h1{font-size:28px;margin:0 0 12px}
+  .lede{color:var(--dim);margin:0 0 34px;line-height:1.7;max-width:640px}
+  .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(258px,1fr))}
+  a.card{display:block;text-decoration:none;color:inherit;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;padding:20px 20px 18px;
+    transition:border-color .18s, transform .18s}
+  a.card:hover{border-color:var(--accent);transform:translateY(-2px)}
+  a.card h2{margin:0 0 8px;font-size:17px;color:var(--ink)}
+  a.card p{margin:0;color:var(--dim);font-size:12.5px;line-height:1.65}
+  .meta{margin-top:34px;border-top:1px solid var(--line);padding-top:18px;
+    color:var(--dim);font-size:12.5px;line-height:1.8}
+  .meta b{color:var(--ink)}
+  #demo{display:none;color:var(--warn);margin:0 0 20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Network City</h1>
+  <p class="lede">Your home network, three ways. Every view reads from one collector,
+     and nothing here changes anything on your machines.</p>
+  <p id="demo">This is the demo. Every machine and number is made up.</p>
+
+  <div class="grid">
+    <a class="card" href="/city"><h2>Process City</h2>
+      <p>Each machine is a city block and each busy program is a building.
+         Taller means more CPU, wider means more memory.</p></a>
+    <a class="card" href="/topology"><h2>Live Map</h2>
+      <p>Your machines as a 3D star. Size and thickness follow traffic, and dots
+         run along a line when data is moving.</p></a>
+    <a class="card" href="/sonifier"><h2>Network Sound</h2>
+      <p>Hear the network. Each machine has its own note, and it gets louder
+         as traffic goes up.</p></a>
+  </div>
+
+  <div class="meta">
+    <div><b>How often</b>: machines every 2 seconds, programs every minute, round trips every 15 seconds</div>
+    <div><b>Not sampled</b> is always drawn differently from quiet, so a gap never looks like a zero.</div>
+    <div><b class="passive">Passive</b> machines are drawn but never contacted.</div>
+  </div>
+</div>
+<script>
+fetch('/health').then(r => r.json()).then(h => {
+  if (h.demo) document.getElementById('demo').style.display = 'block';
+});
+</script>
+</body>
+</html>
